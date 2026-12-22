@@ -1,0 +1,8 @@
+# Pinned versions tested on Python 3.12.
+Django==5.2.20
+djangorestframework==3.16.1
+psycopg[binary]==3.2.13
+redis==6.4.0
+asgiref==3.14.0
+sqlparse==0.6.1
+typing-extensions==4.16.0
