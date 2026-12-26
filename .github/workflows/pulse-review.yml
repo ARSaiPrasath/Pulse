@@ -6,9 +6,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   pull_request:
     branches: [main]
-    paths:
-      - .github/reviewer/**
-      - .github/workflows/pulse-review.yml
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions: {}
 
@@ -17,6 +15,62 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dependencies:
+    name: Security / dependency changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          license-check: false
+          warn-only: true
+          show-patched-versions: true
+
+  secrets:
+    name: Security / PR commit secrets
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+      - name: Verify Gitleaks and scan the PR commit range
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          # Ignore PR-controlled scanner settings. Never publish the raw report.
+          printf '[extend]\nuseDefault = true\n' > defaults.toml
+          touch empty.ignore
+          git -C "$GITHUB_WORKSPACE/source" rev-list --count "$BASE..$HEAD_SHA"
+          result=0
+          ./gitleaks git --no-banner --redact=100 --exit-code 42 \
+            --config "$PWD/defaults.toml" --gitleaks-ignore-path "$PWD/empty.ignore" \
+            --ignore-gitleaks-allow --log-opts="$BASE..$HEAD_SHA" \
+            "$GITHUB_WORKSPACE/source" > scan.log 2>&1 || result=$?
+          case "$result" in
+            0) echo 'No supported secret pattern detected in PR commits.' >> "$GITHUB_STEP_SUMMARY" ;;
+            42)
+              echo '::warning::Possible secret in PR history. Verify locally and rotate exposed credentials.'
+              echo 'Possible secret detected. Follow **docs/PR Review.md** before merging.' >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo '::error::Gitleaks could not complete the scan.'; exit "$result" ;;
+          esac
+
   test:
     name: Test reviewer and preview findings
     if: github.event_name == 'pull_request'
@@ -41,7 +95,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   review:
-    name: Comment on changed Python lines
+    name: Publish Python and security review
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -1,12 +1,30 @@
 # Pulse PR review
 
-The [Pulse review workflow](../.github/workflows/pulse-review.yml) runs static checks on Python changes in pull requests targeting `main`, including drafts. It uses the runner's Python, Ruff and GitHub CLI. No model, external review service or extra API key is required.
+The [Pulse review workflow](../.github/workflows/pulse-review.yml) checks Python changes, PR commits and dependency changes in pull requests targeting `main`, including drafts. It uses GitHub Actions and local scanners with no separate API key or paid review plan.
 
 ## What to expect
 
 After this workflow reaches `main`, opening, reopening, updating or marking a PR ready triggers a review. Look under **Files changed** for inline comments by `github-actions[bot]`. A clean scan leaves the PR quiet. Check the Actions log for counts, skipped files or runner errors.
 
-The reviewer reads the full changed file and reports findings on added or modified lines. One advisory review includes up to ten fresh findings. A matching bot comment on the same current line suppresses a repeat. The bot cannot resolve feedback for you. It never submits approval, requests changes or merges. Review the feedback, run the usual Compose checks and wait for Sai's review and green CI.
+The reviewer reads the full changed Python file and reports findings on added or modified lines. One advisory review includes up to ten fresh findings, with security findings first. A matching bot comment on the same current line suppresses a repeat. The bot never approves, requests changes or merges. Review the feedback, run the usual Compose checks and wait for Sai's review and green CI.
+
+## Security review
+
+| Check | Where to look | Review scope |
+| --- | --- | --- |
+| Python and Django | Inline comments labeled **Security** | Project isolation, sensitive logs, serializer and form exposure, dynamic SQL, unsafe loading, dynamic execution, HTML escaping, credentials and TLS. |
+| [Gitleaks](https://github.com/gitleaks/gitleaks) | Actions → Security / PR commit secrets | Supported secret patterns in PR commit patches, including values removed in a later commit. The job suppresses scanner output and uploads no report. |
+| [Dependency review](https://github.com/actions/dependency-review-action) | Actions → Security / dependency changes | Known advisories for dependencies introduced or changed in manifests GitHub recognizes. Check the summary for available patched versions. |
+
+Findings are advisory. A green run can include warnings. A scanner that cannot run should surface a job error. This workflow does not audit the entire dependency inventory, container images or deployed infrastructure.
+
+If a possible secret is detected, stop and verify privately. From a trusted copy of the repo, use Gitleaks 8.30.1 with `BASE` and `HEAD_SHA` set to the PR's base and head commit IDs. Use a clean local ignore file and the built-in rules, as the CI job does. Never paste the output into the PR.
+
+```sh
+gitleaks git --redact=100 --verbose --ignore-gitleaks-allow --log-opts="$BASE..$HEAD_SHA" .
+```
+
+Revoke or rotate exposed credentials promptly, remove the secret and check the affected commit history. Deleting the current line alone leaves earlier commits accessible. Coordinate any history rewrite with the repository owner.
 
 ## Pulse rules
 
@@ -26,7 +44,7 @@ These checks recognize specific Python patterns. They can miss aliases, wrappers
 
 The [trusted base workflow](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) reads PR patches and blobs as data. It runs the reviewer from the default branch. Keep the default checkout, isolated Ruff configuration and fixed comment text. Only the publishing job has pull request write permission. It checks that the PR is still open at the expected head before submitting a review.
 
-Files without a complete patch, non-UTF-8 files and files over 512 KiB are skipped with a warning. A separate read-only job tests proposed reviewer changes and previews findings. A new check starts publishing after it merges.
+The inline Python reviewer skips files without a complete patch, non-UTF-8 files and files over 512 KiB with a warning. Separate read-only jobs test the proposed reviewer, preview findings and scan commits and dependencies. New inline checks start publishing after merge.
 
 Run these commands from the repo root in an isolated Python 3.12 environment on Linux or Windows x64.
 

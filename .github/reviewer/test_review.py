@@ -49,6 +49,25 @@ class Example(serializers.ModelSerializer):
         self.assertIn((1, "F821"), set(review.lint("print(undefined_name)")))
         self.assertIn((1, "invalid-syntax"), set(review.lint("def broken(")))
 
+    def test_security_rules_and_safe_alternatives(self):
+        unsafe = """import pickle
+import requests
+def send(url, data):
+    requests.post(url, verify=False, timeout=5)
+    return pickle.loads(data)
+"""
+        self.assertEqual(set(review.lint(unsafe)), {(4, "S501"), (5, "S301")})
+        safe = unsafe.replace("pickle", "json").replace("verify=False", "verify=True")
+        self.assertEqual(list(review.lint(safe)), [])
+
+    def test_django_html_and_query_checks(self):
+        source = """from django.utils.safestring import mark_safe
+from django.db.models.expressions import RawSQL
+def example(message, query, params):
+    return mark_safe(message), RawSQL(query, params)
+"""
+        self.assertEqual(set(review.lint(source)), {(4, "S308"), (4, "S611")})
+
 
 class Publishing(unittest.TestCase):
     def setUp(self):
@@ -125,3 +144,23 @@ class Publishing(unittest.TestCase):
         self.file.update(additions=12, patch="@@ -0,0 +1,12 @@\n" + "+print(missing)\n" * 12)
         review.review(self.pr, post=True)
         self.assertEqual(len(self.responses[0]["comments"]), review.LIMIT)
+
+    def test_security_first_and_no_source_in_review(self):
+        self.source = "print(unknown)\n" * 12 + 'password = "only-a-synthetic-test-value"\n'
+        self.file.update(additions=13, patch="@@ -0,0 +1,13 @@\n" + "+changed\n" * 13)
+        review.review(self.pr, post=True)
+        self.assertEqual(len(self.responses), 1)
+        comments = self.responses[0]["comments"]
+        self.assertEqual(len(comments), review.LIMIT)
+        self.assertIn("Security · S105", comments[0]["body"])
+        self.assertEqual(comments[0]["line"], 13)
+        self.assertNotIn("synthetic-test-value", str(self.responses))
+
+    def test_tenant_finding_is_security_and_deduplicates(self):
+        self.source = "from pulse.models import Notification\nNotification.objects.get(public_id=1)"
+        review.review(self.pr, post=True)
+        (comment,) = self.responses[0]["comments"]
+        self.assertIn("Security · PULSE003", comment["body"])
+        self.comments = [dict(comment, user={"login": "github-actions[bot]"})]
+        review.review(self.pr, post=True)
+        self.assertEqual(len(self.responses), 1)

@@ -18,16 +18,27 @@ RULES = {
     "B006": "A mutable default can leak state between calls. Create it inside the function.",
     "B012": "Control flow in finally can swallow a failure. Move it outside the cleanup block.",
     "B023": "This closure captures a loop variable. Bind its current value before deferring work.",
+    "DTZ003": "Use an aware UTC timestamp to keep scheduling comparisons consistent.",
+    "DTZ005": "Pass a timezone or use Django timezone.now() for an aware timestamp.",
+}
+SECURITY_RULES = {
     "DJ006": "Use a ModelForm field allowlist to avoid exposing new model fields.",
     "DJ007": "List editable form fields explicitly to protect internal fields from modification.",
+    "S102": "Avoid executing dynamically constructed Python. Parse the expected data format.",
     "S105": "Possible hardcoded credential. Use environment configuration or a synthetic test value.",
     "S106": "Possible credential passed as a literal. Read real credentials from configuration.",
     "S107": "Avoid a credential as a default argument. Require explicit configuration.",
     "S113": "Set a request timeout so a provider cannot tie up a worker indefinitely.",
+    "S301": "Pickle can execute code during loading. Use a validated data format for messages.",
+    "S307": "Avoid evaluating expressions from data. Parse and validate the expected values.",
+    "S308": "Review the trust boundary before marking HTML safe. Keep template escaping enabled.",
+    "S323": "Use a verified TLS context for provider connections.",
     "S501": "Enable TLS certificate verification before transmitting notification data.",
     "S506": "Use a safe YAML loader when reading external data.",
-    "DTZ003": "Use an aware UTC timestamp to keep scheduling comparisons consistent.",
-    "DTZ005": "Pass a timezone or use Django timezone.now() for an aware timestamp.",
+    "S602": "Avoid shell interpretation of dynamic arguments. Pass an argument list instead.",
+    "S608": "Review constructed SQL. Bind values through query parameters or the ORM.",
+    "S610": "Review Django extra() for dynamic SQL. Prefer ORM expressions with bound values.",
+    "S611": "Keep RawSQL text constant and supply data as separate query parameters.",
 }
 PULSE = {
     "PULSE001": "A globally unique idempotency key blocks legitimate reuse across projects. "
@@ -40,6 +51,7 @@ PULSE = {
     "PULSE005": "Listing every model field in a serializer can expose internal IDs or key "
     "verifiers. Specify the public fields individually.",
 }
+SECURITY_CODES = set(SECURITY_RULES) | {"PULSE003", "PULSE004", "PULSE005"}
 
 
 def added_lines(patch):
@@ -136,7 +148,7 @@ def lint(source):
             "--target-version",
             "py312",
             "--select",
-            ",".join(RULES),
+            ",".join([*RULES, *SECURITY_RULES]),
             "--output-format",
             "json",
             "-",
@@ -171,9 +183,14 @@ def review(pr, post=False):
     files = api(f"{path}/files?per_page=100", paginate=True)
     if len(files) != pr["changed_files"]:
         raise RuntimeError("PR file list is incomplete or the revision changed")
-    findings = []
+    security, general = [], []
     skipped = scanned = 0
-    messages = {**RULES, **PULSE, "invalid-syntax": "Invalid Python syntax. Check this statement."}
+    messages = {
+        **RULES,
+        **SECURITY_RULES,
+        **PULSE,
+        "invalid-syntax": "Invalid Python syntax. Check this statement.",
+    }
     for file in files:
         name = file["filename"]
         if not name.endswith(".py") or file["status"] == "removed":
@@ -199,16 +216,22 @@ def review(pr, post=False):
         scanned += 1
         for line, code in sorted(set(lint(source))):
             if line in added and code in messages:
-                findings.append(
+                is_security = code in SECURITY_CODES
+                group = security if is_security else general
+                label = "Security · " if is_security else ""
+                group.append(
                     {
                         "path": name,
                         "line": line,
                         "side": "RIGHT",
-                        "body": f"**{code}** · {messages[code]}",
+                        "body": f"**{label}{code}** · {messages[code]}",
                     }
                 )
 
-    print(f"Scanned {scanned} Python files. Skipped {skipped}. Findings: {len(findings)}.")
+    findings = security + general
+    print(
+        f"Scanned {scanned} Python files. Skipped {skipped}. Findings: {len(findings)}. Security: {len(security)}."
+    )
     if skipped:
         print("::warning::Some Python files exceeded review limits or lacked a complete text diff.")
     if not post:
