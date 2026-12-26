@@ -1,6 +1,6 @@
 # Issue 2 · Model review checklist
 
-**Awaiting discussion** · [GitHub issue](https://github.com/ARSaiPrasath/Pulse/issues/2) · [Dashboard](../README.md)
+**In review** · [RFC-001 · Data Design](../RFC/Data%20Design.md) · [GitHub issue](https://github.com/ARSaiPrasath/Pulse/issues/2) · [Dashboard](../README.md)
 
 This note collects requirements for review. No schema, migration strategy or hashing method has been approved.
 

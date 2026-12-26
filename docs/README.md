@@ -2,7 +2,7 @@
 
 **Handoff · 26 December 2026** · [Repository](https://github.com/ARSaiPrasath/Pulse) · [Issue map](notes/backlog.md) · [Working agreement](notes/workflow.md)
 
-**Next up is [#2 · Core tenant and notification models](https://github.com/ARSaiPrasath/Pulse/issues/2).** Waiting for Sai's go-ahead to review the design. No implementation has started. Bring the [model review checklist](notes/models.md) to that conversation. Wait for explicit approval before coding.
+**[Issue #2 · Core tenant and notification models](https://github.com/ARSaiPrasath/Pulse/issues/2) is in design review.** [RFC-001 · Data Design](RFC/Data%20Design.md) records the seven proposed choices and revised estimate. Sai's approval is pending. Implementation has not started.
 
 ## What exists today
 
@@ -14,7 +14,7 @@
 | --- | --- |
 | What are we building and what did we drop? | [ADR-001 · V1 scope](decisions/001-v1-scope.md) |
 | How does a request survive a crash? | [Reliability and API notes](notes/delivery.md) and [HLD v0.1](hld.md) |
-| Which decisions remain open for #2? | [Model review checklist](notes/models.md) |
+| How do the models fit together? | [RFC-001 · Data Design](RFC/Data%20Design.md) and [review checklist](notes/models.md) |
 | What comes after #2? | [Issue dependencies](notes/backlog.md) |
 | How do we track decisions and learning? | [Decision index](decisions/index.md) and [study log](notes/study.md) |
 

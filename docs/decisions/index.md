@@ -9,7 +9,7 @@
 
 ## Still open
 
-- **#2** · [Model and migration choices](../notes/models.md), including how to enforce consistent ownership through every reference.
+- **#2** · [RFC-001 · Data Design](../RFC/Data%20Design.md) proposes seven choices, including how to enforce consistent ownership through every reference. See the [review checklist](../notes/models.md).
 - **#3 and #5** · Exact input normalization, response schemas and exposed error details.
 - **#4 and #6** · Adapter error categories, claim and lease protocol, retry limits and backoff.
 - **#7** · Selection of one real email provider.

@@ -1,0 +1,146 @@
+---
+aliases:
+  - RFC-001
+  - Pulse data model
+status: Proposed
+created: 2026-12-26
+---
+
+# RFC-001 · Data Design
+
+**Proposed for review** · [Issue #2](https://github.com/ARSaiPrasath/Pulse/issues/2) · [Dashboard](../README.md) · [Review checklist](../notes/models.md)
+
+**Decision requested from Sai** — Review D1–D7 below and the revised effort estimate. Implementation is pending approval.
+
+## What the database must guarantee
+
+Pulse accepts one business intent for one email recipient. PostgreSQL must keep each request inside its project, reject duplicate idempotency keys within that project and preserve the history of provider calls. A worker must be able to record uncertainty when it cannot establish whether a provider accepted an email.
+
+For example, ShopEase has two projects, Storefront and Warehouse. Both can use the key `order-123`. Storefront can use an email template shared by ShopEase, but it cannot submit a notification against Warehouse's intent. If the first provider call receives a confirmed temporary rejection and the second succeeds, Storefront has **one notification, one delivery and two attempts**.
+
+The [V1 scope](../decisions/001-v1-scope.md) and [HLD](../hld.md) define the product boundary. Issue #2 covers models, constraints, migrations, key handling, development seeds and PostgreSQL tests. Endpoints, dispatch, rendering, sending and recovery come later.
+
+## Decisions for review
+
+| ID | Proposed choice | Alternative and tradeoff |
+| --- | --- | --- |
+| D1 | Use UUID v4 primary keys on all ten models. | Integer keys with public UUIDs keep internal indexes smaller but introduce two identifiers for public resources. |
+| D2 | Keep one Django app, `pulse.notifications`, with model modules for tenancy, configuration and delivery. | Multiple apps give each area its own migrations and add dependencies between them. |
+| D3 | Enforce ownership with PostgreSQL composite foreign keys and validate in Django. | Django-only validation is simpler but can be bypassed by bulk updates or direct SQL. |
+| D4 | Use a public lookup ID and Django's salted password hashers for the generated secret. | HMAC-SHA256 with a dedicated server secret reduces verification cost but adds secret storage and rotation work. Measure verification latency in #3. |
+| D5 | Keep email templates and provider configurations in separate organization-owned tables. | A combined table saves a relationship but couples content changes to provider settings. |
+| D6 | Use one delivery per notification and one reusable outbox row per delivery. Derive notification status from delivery. | Multiple deliveries and separate aggregate status require rules for reconciling outcomes. Revisit if the one-email boundary changes. |
+| D7 | Seed development data with an explicit, repeatable management command. | A data migration for shared configuration would still require separate key provisioning and would install demo data during deployment. |
+
+**Estimate under review** — Issue #2 budgets 3–4 focused hours including tests. Allow 4–5 hours if D3 is accepted, primarily for the ownership migration and verification. The issue estimate and target have not been changed.
+
+## Relationships
+
+```mermaid
+erDiagram
+    ORGANIZATION ||--o{ PROJECT : owns
+    ORGANIZATION ||--o{ EMAIL_TEMPLATE : shares
+    ORGANIZATION ||--o{ PROVIDER_CONFIG : configures
+    ORGANIZATION ||--o{ INTENT : scopes
+    PROJECT ||--o{ API_KEY : issues
+    PROJECT ||--o{ INTENT : defines
+    PROJECT ||--o{ NOTIFICATION : owns
+    EMAIL_TEMPLATE ||--o{ INTENT : serves
+    PROVIDER_CONFIG ||--o{ INTENT : serves
+    INTENT ||--o{ NOTIFICATION : identifies
+    NOTIFICATION ||--o| DELIVERY : requires
+    DELIVERY ||--o{ ATTEMPT : records
+    DELIVERY ||--o| OUTBOX : dispatches
+```
+
+The diagram shows what the database can enforce with foreign keys. A unique child reference allows **zero or one** child. In [#3](https://github.com/ARSaiPrasath/Pulse/issues/3), the acceptance transaction must create Notification, Delivery and Outbox together. Every committed acceptance then has exactly one of each. Return `202` only after commit.
+
+## Proposed fields and constraints
+
+Every row has a UUID `id`. Use `created_at` on all models except Attempt, which records `started_at`. Add `updated_at` to Organization, Project, EmailTemplate, ProviderConfig, Intent and Delivery. A question mark below means nullable. Protect referenced records from accidental deletion.
+
+| Model | Fields beyond IDs and common timestamps | Unique within the indicated scope |
+| --- | --- | --- |
+| Organization | `name`, `slug` | `slug` globally |
+| Project | `organization_id`, `name`, `slug` | `(organization_id, slug)` |
+| APIKey | `project_id`, `public_id`, `secret_hash`, `name`, `revoked_at?` | `public_id` globally |
+| EmailTemplate | `organization_id`, `code`, `subject`, `body` | `(organization_id, code)` |
+| ProviderConfig | `organization_id`, `code`, `adapter_type`, `from_email` | `(organization_id, code)` |
+| Intent | `project_id`, `organization_id`, `code`, `email_template_id`, `provider_config_id` | `(project_id, code)` |
+| Notification | `project_id`, `intent_id`, `idempotency_key`, `payload` (JSON) | `(project_id, idempotency_key)` |
+| Delivery | `notification_id`, `recipient_email`, `status` | `notification_id` |
+| Attempt | `delivery_id`, `attempt_number`, `status`, `started_at`, `finished_at?`, `provider_reference?`, `error_code?` | `(delivery_id, attempt_number)` |
+| Outbox | `delivery_id`, `available_at`, `published_at?` | `delivery_id` |
+
+### Ownership across tables
+
+Two individually valid foreign keys can still form an invalid pair. Storefront and Warehouse's intent may both exist. PostgreSQL must verify that the intent belongs to the project on the same notification.
+
+| Referencing columns | Required matching row |
+| --- | --- |
+| Notification `(project_id, intent_id)` | Intent `(project_id, id)` |
+| Intent `(organization_id, project_id)` | Project `(organization_id, id)` |
+| Intent `(organization_id, email_template_id)` | EmailTemplate `(organization_id, id)` |
+| Intent `(organization_id, provider_config_id)` | ProviderConfig `(organization_id, id)` |
+
+Intent repeats the organization ID so all three references must agree. Make each pair on the right unique and require all ownership columns. Keep ordinary Django foreign keys for navigation. Delivery, Attempt and Outbox inherit ownership through their parents.
+
+These constraints prevent inconsistent relationships. The API still has to scope every read and write to the authenticated project. A consistent row can still belong to someone else.
+
+### Idempotency and keys
+
+- Reject null or empty notification idempotency keys. Enforce uniqueness in PostgreSQL so concurrent inserts cannot both succeed. In #3 compare the intent, recipient and normalized payload. An identical replay returns the original ID. Different content under the same project and key returns `409`.
+- Each project can hold several API keys. Generate a public lookup ID and a random 32-byte secret with Python's `secrets` module. Issue `pulse_<public_id>.<secret>` once. Persist the public ID and the result of Django's `make_password()`. Check the secret with `check_password()` and reject revoked keys.
+- Keep raw keys out of model representations, fixtures, migrations, logs and Git. Load provider credentials from the environment. ProviderConfig stores only non-secret settings.
+
+### Delivery, attempts and dispatch
+
+| Record | Initial value | Other allowed values or meaning |
+| --- | --- | --- |
+| Delivery | `PENDING` | `PROCESSING`, `PROVIDER_ACCEPTED`, `RETRY_PENDING`, `FAILED`, `OUTCOME_UNKNOWN` |
+| Attempt | `STARTED` | `PROVIDER_ACCEPTED`, `TRANSIENT_FAILURE`, `PERMANENT_FAILURE`, `OUTCOME_UNKNOWN` |
+| Outbox | `published_at = NULL` | `available_at` indicates when work is due. A publication timestamp alone cannot prove a worker processed the task. |
+
+Use database checks for allowed status values and `attempt_number >= 1`. Each retry adds an attempt. Store a sanitized error category and optional provider reference. The [delivery notes](../notes/delivery.md) explain the state transitions.
+
+**Recovery rule** — If the worker may have initiated the call and cannot prove the outcome, record `OUTCOME_UNKNOWN` and stop automatic resends. Only confirmed transient non-acceptance can trigger a bounded retry. Provider acceptance alone cannot establish inbox delivery.
+
+## Migration and development setup
+
+1. **0001_initial** creates the ten models, ordinary relationships, unique constraints including the four referenced pairs, and value checks.
+2. **0002_tenant_constraints** adds the four named composite foreign keys using Django `RunSQL`. Supply reverse SQL to drop those constraints. Test rollback and reapplication on a disposable PostgreSQL database.
+3. **seed_pulse** runs separately from migrations. Create Pulse Demo, project `storefront`, a key, `ORDER_CONFIRMED`, an order confirmation template with `{{ order_id }}` and provider `LOCAL_EMAIL` with sender `notifications@example.com`. Show a newly issued key once in an interactive development session. Never print it in CI. A second run preserves existing rows and credentials.
+
+Start with primary key, foreign key and uniqueness indexes. Consider a partial index on `Outbox.available_at` for unpublished rows once the relay queries are available. Check recovery queries separately because previously published work may still be eligible.
+
+## PostgreSQL verification plan
+
+These are planned checks. Keep actual results in the implementation PR and [issue checklist](../notes/models.md).
+
+| Scenario | Expected result |
+| --- | --- |
+| Clean database, rollback of 0002 and reapplication | All migrations succeed. All four ownership constraints work again after reapplication. No pending migrations or model drift. |
+| Same slug or configuration code in separate organizations, same intent code in separate projects | Allowed across scopes. Reject duplicates within scope. |
+| Cross-organization project, template or provider on an intent | Reject each invalid pair, including writes that bypass Django validation. |
+| Notification uses another project's intent | Reject within the same organization and across organizations. Accept the correct pair. |
+| Duplicate or empty idempotency key | Reject empty keys and duplicates within a project. Accept the same key in a different project. |
+| Multiple API keys, valid secret, wrong secret, revoked key | Verify only valid active keys. Confirm no plaintext in stored rows, representations or captured logs. |
+| Initial states, invalid states and duplicate child rows | Verify defaults. Reject unsupported values, a second delivery or a second outbox record. |
+| Multiple attempts and uncertain acceptance | Accept distinct positive attempt numbers and `OUTCOME_UNKNOWN`. Reject zero and duplicate numbers. |
+| Seed twice, then inspect ownership and key verification | One coherent setup. The original credential still works and is never displayed again. |
+
+Run the root README Compose checks, including Django system checks, migration checks, `test pulse` and the HTTP readiness check. Also run `makemigrations --check --dry-run`. Use synthetic data throughout.
+
+## Follow-up questions
+
+- **Before #3** — What should happen if configuration changes between acceptance and execution? The preference is to preserve the accepted route and content. Stable seeds are sufficient for #2. Decide how to snapshot or version configuration before relying on mutable data.
+- **#4 and #6** — Define claims, attempt-start markers, eligible republication, stale-worker protection, persisted retry schedules and limits. The proposed status fields alone cannot enforce safe transitions.
+- **#5 and #7** — Specify the sanitized status response and select one real provider behind the adapter.
+
+Once Sai approves a decision, record its date, rationale and consequences in the [decision index](../decisions/index.md). Keep this RFC as the proposal that informed the review.
+
+## Technical references
+
+- [PostgreSQL 16 constraints](https://www.postgresql.org/docs/16/ddl-constraints.html) and [Django 5.2 composite key limitations](https://docs.djangoproject.com/en/5.2/topics/composite-primary-key/)
+- [Reversible Django migration operations](https://docs.djangoproject.com/en/5.2/ref/migration-operations/)
+- [Django password hashers](https://docs.djangoproject.com/en/5.2/topics/auth/passwords/) and [Python secret generation](https://docs.python.org/3.12/library/secrets.html)
