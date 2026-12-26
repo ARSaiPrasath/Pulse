@@ -2,7 +2,7 @@
 
 **Handoff · 26 December 2026** · [Repository](https://github.com/ARSaiPrasath/Pulse) · [Issue map](notes/backlog.md) · [Working agreement](notes/workflow.md)
 
-**[Issue #2 · Core tenant and notification models](https://github.com/ARSaiPrasath/Pulse/issues/2) is in design review.** [RFC-001 · Data Design](RFC/Data%20Design.md) records the seven proposed choices and revised estimate. Sai's approval is pending. Implementation has not started.
+**[Issue #2 · Core tenant and notification models](https://github.com/ARSaiPrasath/Pulse/issues/2) is in design review.** Sai accepted [D1 · Hybrid identifiers](decisions/002-identifier-strategy.md). Next, review D2 in [RFC-001 · Data Design](RFC/Data%20Design.md) and decide whether to use one Django app or several. D2–D7 and the revised estimate remain open. Implementation has not started.
 
 ## What exists today
 

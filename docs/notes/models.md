@@ -2,7 +2,7 @@
 
 **In review** · [RFC-001 · Data Design](../RFC/Data%20Design.md) · [GitHub issue](https://github.com/ARSaiPrasath/Pulse/issues/2) · [Dashboard](../README.md)
 
-This note collects requirements for review. No schema, migration strategy or hashing method has been approved.
+Sai approved [D1 · Hybrid identifiers](../decisions/002-identifier-strategy.md). D2–D7 remain open. Next, review the Django app structure.
 
 ## Boundaries from the HLD and issue
 
@@ -25,6 +25,7 @@ This note collects requirements for review. No schema, migration strategy or has
 ## Evidence to collect after approval
 
 - [ ] Apply migrations on clean PostgreSQL. Check for pending migrations.
+- [ ] Verify bigint keys and references, globally unique notification UUIDs and immutability of the public ID.
 - [ ] Seed one organization, project, API key, `ORDER_CONFIRMED`, template and provider configuration. Verify a valid key, reject a wrong key and confirm no plaintext was stored.
 - [ ] Assert state defaults and valid ownership. Reject invalid cross-project and cross-organization references, including shared configuration from another tenant.
 - [ ] Reject duplicate notification idempotency keys within one project. Allow the same value in different projects.

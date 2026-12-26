@@ -2,15 +2,15 @@
 aliases:
   - RFC-001
   - Pulse data model
-status: Proposed
+status: In review
 created: 2026-12-26
 ---
 
 # RFC-001 · Data Design
 
-**Proposed for review** · [Issue #2](https://github.com/ARSaiPrasath/Pulse/issues/2) · [Dashboard](../README.md) · [Review checklist](../notes/models.md)
+**In review** · [Issue #2](https://github.com/ARSaiPrasath/Pulse/issues/2) · [Dashboard](../README.md) · [Review checklist](../notes/models.md)
 
-**Decision requested from Sai** — Review D1–D7 below and the revised effort estimate. Implementation is pending approval.
+**D1 accepted** · Sai selected hybrid identifiers on 26 December 2026. See [ADR-002](../decisions/002-identifier-strategy.md). D2–D7 and the revised effort estimate remain open. Implementation is pending approval.
 
 ## What the database must guarantee
 
@@ -22,9 +22,9 @@ The [V1 scope](../decisions/001-v1-scope.md) and [HLD](../hld.md) define the pro
 
 ## Decisions for review
 
-| ID | Proposed choice | Alternative and tradeoff |
+| ID | Choice and review status | Alternative and tradeoff |
 | --- | --- | --- |
-| D1 | Use UUID v4 primary keys on all ten models. | Integer keys with public UUIDs keep internal indexes smaller but introduce two identifiers for public resources. |
+| D1 | **Accepted** · [Hybrid identifiers](../decisions/002-identifier-strategy.md). Use bigint keys internally and a public UUID v4 for Notification. | The original UUID v4 proposal used one ID per row. Hybrid IDs keep internal references smaller and require a separate unique index on Notification. |
 | D2 | Keep one Django app, `pulse.notifications`, with model modules for tenancy, configuration and delivery. | Multiple apps give each area its own migrations and add dependencies between them. |
 | D3 | Enforce ownership with PostgreSQL composite foreign keys and validate in Django. | Django-only validation is simpler but can be bypassed by bulk updates or direct SQL. |
 | D4 | Use a public lookup ID and Django's salted password hashers for the generated secret. | HMAC-SHA256 with a dedicated server secret reduces verification cost but adds secret storage and rotation work. Measure verification latency in #3. |
@@ -57,7 +57,9 @@ The diagram shows what the database can enforce with foreign keys. A unique chil
 
 ## Proposed fields and constraints
 
-Every row has a UUID `id`. Use `created_at` on all models except Attempt, which records `started_at`. Add `updated_at` to Organization, Project, EmailTemplate, ProviderConfig, Intent and Delivery. A question mark below means nullable. Protect referenced records from accidental deletion.
+Every model uses a `BigAutoField` primary key named `id`. Internal foreign keys use bigint. Only Notification has a public resource UUID. The API key lookup ID identifies a credential.
+
+Use `created_at` on all models except Attempt, which records `started_at`. Add `updated_at` to Organization, Project, EmailTemplate, ProviderConfig, Intent and Delivery. A question mark below means nullable. Protect referenced records from accidental deletion.
 
 | Model | Fields beyond IDs and common timestamps | Unique within the indicated scope |
 | --- | --- | --- |
@@ -67,7 +69,7 @@ Every row has a UUID `id`. Use `created_at` on all models except Attempt, which 
 | EmailTemplate | `organization_id`, `code`, `subject`, `body` | `(organization_id, code)` |
 | ProviderConfig | `organization_id`, `code`, `adapter_type`, `from_email` | `(organization_id, code)` |
 | Intent | `project_id`, `organization_id`, `code`, `email_template_id`, `provider_config_id` | `(project_id, code)` |
-| Notification | `project_id`, `intent_id`, `idempotency_key`, `payload` (JSON) | `(project_id, idempotency_key)` |
+| Notification | `public_id` (immutable UUID v4), `project_id`, `intent_id`, `idempotency_key`, `payload` (JSON) | `public_id` globally and `(project_id, idempotency_key)` per project |
 | Delivery | `notification_id`, `recipient_email`, `status` | `notification_id` |
 | Attempt | `delivery_id`, `attempt_number`, `status`, `started_at`, `finished_at?`, `provider_reference?`, `error_code?` | `(delivery_id, attempt_number)` |
 | Outbox | `delivery_id`, `available_at`, `published_at?` | `delivery_id` |
@@ -89,7 +91,7 @@ These constraints prevent inconsistent relationships. The API still has to scope
 
 ### Idempotency and keys
 
-- Reject null or empty notification idempotency keys. Enforce uniqueness in PostgreSQL so concurrent inserts cannot both succeed. In #3 compare the intent, recipient and normalized payload. An identical replay returns the original ID. Different content under the same project and key returns `409`.
+- Reject null or empty notification idempotency keys. Enforce uniqueness in PostgreSQL so concurrent inserts cannot both succeed. In #3 compare the intent, recipient and normalized payload. An identical replay returns the original public UUID. Different content under the same project and key returns `409`.
 - Each project can hold several API keys. Generate a public lookup ID and a random 32-byte secret with Python's `secrets` module. Issue `pulse_<public_id>.<secret>` once. Persist the public ID and the result of Django's `make_password()`. Check the secret with `check_password()` and reject revoked keys.
 - Keep raw keys out of model representations, fixtures, migrations, logs and Git. Load provider credentials from the environment. ProviderConfig stores only non-secret settings.
 
@@ -120,6 +122,7 @@ These are planned checks. Keep actual results in the implementation PR and [issu
 | Scenario | Expected result |
 | --- | --- |
 | Clean database, rollback of 0002 and reapplication | All migrations succeed. All four ownership constraints work again after reapplication. No pending migrations or model drift. |
+| Internal keys and public notification IDs | Check bigint references and UUID v4 generation. Reject missing or duplicate public IDs and verify the UUID stays fixed across updates. |
 | Same slug or configuration code in separate organizations, same intent code in separate projects | Allowed across scopes. Reject duplicates within scope. |
 | Cross-organization project, template or provider on an intent | Reject each invalid pair, including writes that bypass Django validation. |
 | Notification uses another project's intent | Reject within the same organization and across organizations. Accept the correct pair. |
