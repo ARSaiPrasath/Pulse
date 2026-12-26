@@ -2,6 +2,8 @@
 
 Notification orchestration service. See [high-level design](docs/hld.md) for V1 scope and delivery semantics.
 
+Open [the project dashboard](docs/README.md) for the current handoff, decisions and issue map. In Obsidian, open the `docs` folder as a vault.
+
 ## Local development
 
 Requires Docker with Compose v2. This stack is for local development only (Django's development server and private, unauthenticated Redis on a Compose network).
