@@ -16,18 +16,44 @@ concurrency:
 
 jobs:
   dependencies:
-    name: Security / dependency changes
+    name: Security / Python dependency audit
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          license-check: false
-          warn-only: true
-          show-patched-versions: true
+          persist-credentials: false
+      - name: Audit application and reviewer pins without installing PR packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          audit=$(mktemp -d)
+          mkdir "$audit/app" "$audit/reviewer"
+          git show HEAD:requirements.txt > "$audit/app/requirements.txt"
+          git show HEAD:.github/reviewer/requirements.txt > "$audit/reviewer/requirements.txt"
+          cd "$audit"
+          curl -fsSL --retry 3 -o osv-scanner \
+            https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          echo '57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  osv-scanner' | sha256sum -c -
+          chmod +x osv-scanner
+          for group in app reviewer; do
+            result=0
+            ./osv-scanner scan source --no-resolve --lockfile "$group/requirements.txt" \
+              --format json --all-packages > audit.json || result=$?
+            if (( result > 1 )); then exit "$result"; fi
+            count=$(jq -er '[.results[].packages[]] | length | select(. > 0)' audit.json)
+            echo "Audited $count packages in $group."
+            echo "Audited $count packages in $group." >> "$GITHUB_STEP_SUMMARY"
+            if (( result == 1 )); then
+              echo "::warning::OSV flagged a dependency in $group. See the job summary."
+              jq -r '.results[].packages[] | .vulnerabilities[]?.id |
+                select(test("^[A-Za-z0-9._-]+$")) | "- https://osv.dev/vulnerability/" + .' \
+                audit.json | sort -u >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
 
   secrets:
     name: Security / PR commit secrets

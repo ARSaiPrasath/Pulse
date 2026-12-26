@@ -1,6 +1,6 @@
 # Pulse PR review
 
-The [Pulse review workflow](../.github/workflows/pulse-review.yml) checks Python changes, PR commits and dependency changes in pull requests targeting `main`, including drafts. It uses GitHub Actions and local scanners with no separate API key or paid review plan.
+The [Pulse review workflow](../.github/workflows/pulse-review.yml) checks Python changes, PR commits and pinned dependencies in pull requests targeting `main`, including drafts. It uses GitHub Actions and local scanners with no separate API key or paid review plan.
 
 ## What to expect
 
@@ -14,9 +14,9 @@ The reviewer reads the full changed Python file and reports findings on added or
 | --- | --- | --- |
 | Python and Django | Inline comments labeled **Security** | Project isolation, sensitive logs, serializer and form exposure, dynamic SQL, unsafe loading, dynamic execution, HTML escaping, credentials and TLS. |
 | [Gitleaks](https://github.com/gitleaks/gitleaks) | Actions → Security / PR commit secrets | Supported secret patterns in PR commit patches, including values removed in a later commit. The job suppresses scanner output and uploads no report. |
-| [Dependency review](https://github.com/actions/dependency-review-action) | Actions → Security / dependency changes | Known advisories for dependencies introduced or changed in manifests GitHub recognizes. Check the summary for available patched versions. |
+| [OSV-Scanner](https://google.github.io/osv-scanner/usage/scan-source) | Actions → Security / Python dependency audit | Checks both `requirements.txt` and `.github/reviewer/requirements.txt` against OSV on every PR, including existing pins. The scanner sends package metadata to OSV and skips transitive resolution. Check the summary for advisory links. |
 
-Findings are advisory. A green run can include warnings. A scanner that cannot run should surface a job error. This workflow does not audit the entire dependency inventory, container images or deployed infrastructure.
+Findings are advisory. A green run can include warnings. A scanner that cannot run should surface a job error. The audit covers listed packages only. Unlisted transitive dependencies, container images and deployed infrastructure need separate review.
 
 If a possible secret is detected, stop and verify privately. From a trusted copy of the repo, use Gitleaks 8.30.1 with `BASE` and `HEAD_SHA` set to the PR's base and head commit IDs. Use a clean local ignore file and the built-in rules, as the CI job does. Never paste the output into the PR.
 
