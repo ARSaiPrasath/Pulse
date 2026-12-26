@@ -52,6 +52,7 @@ PULSE = {
     "verifiers. Specify the public fields individually.",
 }
 SECURITY_CODES = set(SECURITY_RULES) | {"PULSE003", "PULSE004", "PULSE005"}
+HIGH_SECURITY_CODES = {"S102", "S301", "S307", "S323", "S501", "S602"}
 
 
 def added_lines(patch):
@@ -218,7 +219,8 @@ def review(pr, post=False):
             if line in added and code in messages:
                 is_security = code in SECURITY_CODES
                 group = security if is_security else general
-                label = "Security · " if is_security else ""
+                level = "HIGH" if code in HIGH_SECURITY_CODES else "MEDIUM"
+                label = f"Security · {level} · " if is_security else ""
                 group.append(
                     {
                         "path": name,
@@ -228,7 +230,8 @@ def review(pr, post=False):
                     }
                 )
 
-    findings = security + general
+    high = [item for item in security if item["body"].startswith("**Security · HIGH ·")]
+    findings = high + [item for item in security if item not in high] + general
     print(
         f"Scanned {scanned} Python files. Skipped {skipped}. Findings: {len(findings)}. Security: {len(security)}."
     )
@@ -237,7 +240,7 @@ def review(pr, post=False):
     if not post:
         for item in findings[:LIMIT]:
             print(f"Preview, line {item['line']} · {item['body']}")
-        return
+        return bool(high)
     if not findings:
         return
     existing = api(f"{path}/comments?per_page=100", paginate=True)
@@ -272,4 +275,7 @@ if __name__ == "__main__":
     if args.post and os.environ["GITHUB_EVENT_NAME"] != "pull_request_target":
         parser.error("Publishing requires the trusted base workflow")
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
-    review(event["pull_request"], args.post)
+    blocked = review(event["pull_request"], args.post)
+    if blocked:
+        print("::error::High security findings require remediation.")
+        raise SystemExit(1)

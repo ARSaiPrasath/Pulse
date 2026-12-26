@@ -16,7 +16,20 @@ The reviewer reads the full changed Python file and reports findings on added or
 | [Gitleaks](https://github.com/gitleaks/gitleaks) | Actions → Security / PR commit secrets | Supported secret patterns in PR commit patches, including values removed in a later commit. The job suppresses scanner output and uploads no report. |
 | [OSV-Scanner](https://google.github.io/osv-scanner/usage/scan-source) | Actions → Security / Python dependency audit | Checks both `requirements.txt` and `.github/reviewer/requirements.txt` against OSV on every PR, including existing pins. The scanner sends package metadata to OSV and skips transitive resolution. Check the summary for advisory links. |
 
-Findings are advisory. A green run can include warnings. A scanner that cannot run should surface a job error. The audit covers listed packages only. Unlisted transitive dependencies, container images and deployed infrastructure need separate review.
+## Approved security policy
+
+| Severity | Action |
+| --- | --- |
+| Critical or high | Fail the security check and block merge. |
+| Medium or unrated | Review the finding with Sai before merge. |
+| Low | Advisory. |
+| Possible committed credential | Fail the secret scan. Verify privately and remediate. |
+
+OSV severity uses the highest available CVSS score or advisory severity across grouped aliases. Python checks use a conservative rule-based classification: unsafe execution, pickle loading, disabled TLS verification and shell invocation are high-priority blocking findings. Other security patterns require review. The existing human approval gate covers medium and unrated findings. The review preview fails on high findings and the bot posts labeled comments.
+
+The security jobs must pass before merge. Enable the Python dependency audit, PR commit secrets and reviewer preview as required status checks on main after installing the workflow. A green run can include review-required warnings. A scanner error fails its job. The audit covers listed packages only. Unlisted transitive dependencies, container images and deployed infrastructure need separate review.
+
+The initial dependency scan found DRF advisories. Track remediation in [issue #11](https://github.com/ARSaiPrasath/Pulse/issues/11).
 
 If a possible secret is detected, stop and verify privately. From a trusted copy of the repo, use Gitleaks 8.30.1 with `BASE` and `HEAD_SHA` set to the PR's base and head commit IDs. Use a clean local ignore file and the built-in rules, as the CI job does. Never paste the output into the PR.
 

@@ -152,7 +152,7 @@ class Publishing(unittest.TestCase):
         self.assertEqual(len(self.responses), 1)
         comments = self.responses[0]["comments"]
         self.assertEqual(len(comments), review.LIMIT)
-        self.assertIn("Security · S105", comments[0]["body"])
+        self.assertIn("Security · MEDIUM · S105", comments[0]["body"])
         self.assertEqual(comments[0]["line"], 13)
         self.assertNotIn("synthetic-test-value", str(self.responses))
 
@@ -160,7 +160,14 @@ class Publishing(unittest.TestCase):
         self.source = "from pulse.models import Notification\nNotification.objects.get(public_id=1)"
         review.review(self.pr, post=True)
         (comment,) = self.responses[0]["comments"]
-        self.assertIn("Security · PULSE003", comment["body"])
+        self.assertIn("Security · MEDIUM · PULSE003", comment["body"])
         self.comments = [dict(comment, user={"login": "github-actions[bot]"})]
         review.review(self.pr, post=True)
         self.assertEqual(len(self.responses), 1)
+
+    def test_high_security_blocks_preview(self):
+        self.source = (
+            "import requests\nrequests.get('https://example.com', verify=False, timeout=5)"
+        )
+        self.assertTrue(review.review(self.pr))
+        self.assertFalse(self.responses)
