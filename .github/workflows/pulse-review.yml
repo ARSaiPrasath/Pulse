@@ -48,10 +48,13 @@ jobs:
             echo "Audited $count packages in $group."
             echo "Audited $count packages in $group." >> "$GITHUB_STEP_SUMMARY"
             if (( result == 1 )); then
-              echo "::warning::OSV flagged a dependency in $group. See the job summary."
-              jq -r '.results[].packages[] | .vulnerabilities[]?.id |
-                select(test("^[A-Za-z0-9._-]+$")) | "- https://osv.dev/vulnerability/" + .' \
-                audit.json | sort -u >> "$GITHUB_STEP_SUMMARY"
+              # Print package coordinates and advisory IDs only, never free-form descriptions.
+              jq -er '.results[].packages[] | .package as $pkg | .vulnerabilities[]?.id |
+                select(test("^[A-Za-z0-9._-]+$")) |
+                ($pkg.name + "==" + $pkg.version | gsub("[^a-zA-Z0-9_.=+-]"; "_")) as $pin |
+                "- `" + $pin + "` https://osv.dev/vulnerability/" + .' \
+                audit.json | sort -u | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "::warning::OSV flagged a dependency in $group. See the package and advisory links in the job summary."
             fi
           done
 
