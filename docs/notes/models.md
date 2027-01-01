@@ -2,7 +2,7 @@
 
 **In review** · [RFC-001 · Data Design](../RFC/Data%20Design.md) · [GitHub issue](https://github.com/ARSaiPrasath/Pulse/issues/2) · [Dashboard](../README.md)
 
-Sai approved [D1 · Hybrid identifiers](../decisions/002-identifier-strategy.md) and [D2 · Three Django apps](../decisions/003-django-apps.md). D3–D7 remain open. Next, review tenant enforcement.
+Sai approved [D1 · Hybrid identifiers](../decisions/002-identifier-strategy.md) and [D2 · Three Django apps](../decisions/003-django-apps.md). [D3.1](../decisions/005-configuration-ownership.md) is accepted. Next, review D3.2 on project-scoped idempotency. D4–D7 remain open.
 
 ## Boundaries from the HLD and issue
 

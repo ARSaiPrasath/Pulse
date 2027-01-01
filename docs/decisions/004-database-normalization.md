@@ -28,4 +28,4 @@ In the proposed Intent table, `project_id → organization_id` violates 3NF beca
 
 In Notification, `intent_id → project_id` violates BCNF because many notifications can share an intent. Under the proposed project-scoped uniqueness rule, `project_id` belongs to the candidate key `(project_id, idempotency_key)`, so this dependency satisfies 3NF. Evaluate whether a decomposition preserves project-wide uniqueness under concurrent writes.
 
-The enforcement mechanism remains open. Preserve both tenant integrity and project-scoped idempotency.
+[ADR-005](005-configuration-ownership.md) settled configuration ownership. Notification enforcement remains open under D3.2. Preserve both tenant integrity and project-scoped idempotency.

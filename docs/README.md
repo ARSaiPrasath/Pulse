@@ -2,13 +2,13 @@
 
 **Handoff · 1 January 2027** · [Repository](https://github.com/ARSaiPrasath/Pulse) · [Issue map](notes/backlog.md) · [Working agreement](notes/workflow.md)
 
-**[Issue #2](https://github.com/ARSaiPrasath/Pulse/issues/2) is in design review.** Sai accepted [D1 · Hybrid identifiers](decisions/002-identifier-strategy.md) and [D2 · Three Django apps](decisions/003-django-apps.md). Next, review D3 on tenant enforcement in [RFC-001](RFC/Data%20Design.md). D3–D7 and the estimate await review.
+**[Issue #2](https://github.com/ARSaiPrasath/Pulse/issues/2) is in design review.** Sai accepted [D1 · Hybrid identifiers](decisions/002-identifier-strategy.md) and [D2 · Three Django apps](decisions/003-django-apps.md). Sai accepted [D3.1 · Configuration ownership](decisions/005-configuration-ownership.md). Next, decide D3.2 in [RFC-001](RFC/Data%20Design.md) and review the provisional 6–8 hour estimate. D4–D7 remain open.
 
 **Post-V1 reminder** · During the #7 retrospective or before introducing template editing, remind Sai to revisit [corrections to pending notifications](notes/backlog.md#post-v1-template-corrections).
 
-[PR #10](https://github.com/ARSaiPrasath/Pulse/pull/10) merged at `7653dd3` after [Bootstrap CI](https://github.com/ARSaiPrasath/Pulse/actions/runs/53140520927) and [Pulse review](https://github.com/ARSaiPrasath/Pulse/actions/runs/53140520851) passed. DRF 3.18.3 closed #11. The app and reviewer share a uv lockfile. See the [review guide](PR%20Review.md). D3 remains open pending review of the four ownership constraints and the 4–5 hour estimate for #2.
+[PR #10](https://github.com/ARSaiPrasath/Pulse/pull/10) merged at `7653dd3` after [Bootstrap CI](https://github.com/ARSaiPrasath/Pulse/actions/runs/53140520927) and [Pulse review](https://github.com/ARSaiPrasath/Pulse/actions/runs/53140520851) passed. DRF 3.18.3 closed #11. The app and reviewer share a uv lockfile. See the [review guide](PR%20Review.md).
 
-**[ADR-004 · Database normalization](decisions/004-database-normalization.md)** accepted on `docs/2-normalization`. D1 and D2 stand. D3 must resolve the proposed Intent redundancy and preserve project-scoped idempotency. No 3NF exception is approved.
+**[ADR-004 · Database normalization](decisions/004-database-normalization.md)** accepted on `docs/2-normalization`. D1 and D2 stand. Intent derives its organization through Project. D3.2 must preserve project-wide key uniqueness across intents. No 3NF exception is approved.
 
 ## What exists today
 
