@@ -48,3 +48,9 @@ Requires Docker with Compose v2. This stack is for local development only (Djang
 GitHub Actions runs the same Compose setup on PRs to `main`, checks Django configuration and migrations, runs unit tests, and checks the actual readiness endpoint over HTTP.
 
 No notification models, API keys, Celery workers or delivery provider are included in this initial bootstrap. The API is loopback-only; only its health endpoint is implemented.
+
+## Python dependencies
+
+Docker installs the Python 3.12 app from `uv.lock`. For local Python work, install uv (CI uses 0.14.0) and run `uv sync --locked`. Use `uv add <package>` for runtime dependencies and `uv add --group review <package>` for reviewer tools. Commit `pyproject.toml` and `uv.lock` together. Run `uv lock --check` before pushing.
+
+See the [review guide](docs/PR%20Review.md) for reviewer tests. Running with only the review group replaces the app packages in the local virtual environment. Run `uv sync --locked` to restore them.

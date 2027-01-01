@@ -6,6 +6,8 @@
 
 **Post-V1 reminder** · During the #7 retrospective or before introducing template editing, remind Sai to revisit [corrections to pending notifications](notes/backlog.md#post-v1-template-corrections).
 
+[PR #10](https://github.com/ARSaiPrasath/Pulse/pull/10) combines the review workflow, the DRF 3.18.3 fix for #11 and a shared uv lockfile. Check CI and obtain merge approval before resuming D3. See the [review guide](PR%20Review.md).
+
 ## What exists today
 
 [#1](https://github.com/ARSaiPrasath/Pulse/issues/1) merged in [PR #8](https://github.com/ARSaiPrasath/Pulse/pull/8) on 22 December at [bb24cae](https://github.com/ARSaiPrasath/Pulse/commit/bb24cae1a6a40fecba3e6cab00c69c072d007060). [Bootstrap CI passed](https://github.com/ARSaiPrasath/Pulse/actions/runs/51053614617). Django/DRF, PostgreSQL and Redis run locally via Compose. The only endpoint is `GET /health/`. Domain models, notification endpoints, the outbox relay, Celery worker and email adapters are still ahead.

@@ -1,0 +1,183 @@
+name: Pulse review
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pulse-review-${{ github.event_name }}-${{ github.event.number }}
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: Security / Python dependency audit
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+      - run: |
+          uv sync --locked --only-group review --no-build
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Audit application and reviewer pins from the shared lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          audit=$(mktemp -d)
+          git show HEAD:uv.lock > "$audit/uv.lock"
+          cd "$audit"
+          curl -fsSL --retry 3 -o osv-scanner \
+            https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          echo '57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  osv-scanner' | sha256sum -c -
+          chmod +x osv-scanner
+          blocked=0
+          result=0
+          ./osv-scanner scan source --no-resolve --lockfile uv.lock \
+            --format json --all-packages > audit.json || result=$?
+          if (( result > 1 )); then exit "$result"; fi
+          python -I - <<'PY'
+          import json, tomllib
+          from pathlib import Path
+
+          locked = tomllib.loads(Path("uv.lock").read_text())["package"]
+          expected = {(p["name"], p["version"]) for p in locked if "registry" in p["source"]}
+          results = json.loads(Path("audit.json").read_text())["results"]
+          scanned = {(p["package"]["name"], p["package"]["version"])
+                     for result in results for p in result["packages"]}
+          if expected - scanned:
+              raise SystemExit("OSV omitted one or more locked registry packages")
+          PY
+          count=$(jq -er '[.results[].packages[]] | length | select(. > 0)' audit.json)
+          echo "Audited $count packages in uv.lock."
+          echo "Audited $count packages in uv.lock." >> "$GITHUB_STEP_SUMMARY"
+          if (( result == 1 )); then
+            # Print package coordinates and advisory IDs only, never free-form descriptions.
+            jq -er '.results[].packages[] | .package as $pkg | .vulnerabilities[]?.id |
+              select(test("^[A-Za-z0-9._-]+$")) |
+              ($pkg.name + "==" + $pkg.version | gsub("[^a-zA-Z0-9_.=+-]"; "_")) as $pin |
+              "- `" + $pin + "` https://osv.dev/vulnerability/" + .' \
+              audit.json | sort -u | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::warning::OSV flagged a dependency in uv.lock. See the package and advisory links in the job summary."
+            policy_result=0
+            python "$GITHUB_WORKSPACE/.github/reviewer/security_policy.py" audit.json > policy.txt || policy_result=$?
+            cat policy.txt | tee -a "$GITHUB_STEP_SUMMARY"
+            if (( policy_result != 0 )); then blocked=1; fi
+          fi
+          if (( blocked )); then
+            echo '::error::High or critical dependency findings, or severity evaluation failed.'
+            exit 1
+          fi
+
+  secrets:
+    name: Security / PR commit secrets
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+      - name: Verify Gitleaks and scan the PR commit range
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          # Ignore PR-controlled scanner settings. Never publish the raw report.
+          printf '[extend]\nuseDefault = true\n' > defaults.toml
+          touch empty.ignore
+          git -C "$GITHUB_WORKSPACE/source" rev-list --count "$BASE..$HEAD_SHA"
+          result=0
+          ./gitleaks git --no-banner --redact=100 --exit-code 42 \
+            --config "$PWD/defaults.toml" --gitleaks-ignore-path "$PWD/empty.ignore" \
+            --ignore-gitleaks-allow --log-opts="$BASE..$HEAD_SHA" \
+            "$GITHUB_WORKSPACE/source" > scan.log 2>&1 || result=$?
+          case "$result" in
+            0) echo 'No supported secret pattern detected in PR commits.' >> "$GITHUB_STEP_SUMMARY" ;;
+            42)
+              echo '::error::Possible secret in PR history. Verify locally and rotate exposed credentials.'
+              echo 'Possible secret detected. Follow **docs/PR Review.md** before merging.' >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo '::error::Gitleaks could not complete the scan.'; exit "$result" ;;
+          esac
+          if (( result == 42 )); then exit 1; fi
+
+  test:
+    name: Test reviewer and preview findings
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+      - run: |
+          uv sync --locked --only-group review --no-build
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - run: python -m unittest discover -s .github/reviewer -v
+      - run: python -I .github/reviewer/review.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  review:
+    name: Publish Python and security review
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # Keep the default trusted checkout. Never check out or run the PR head.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+      - run: |
+          uv sync --locked --only-group review --no-build
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - run: python -I .github/reviewer/review.py --post
+        env:
+          GH_TOKEN: ${{ github.token }}
