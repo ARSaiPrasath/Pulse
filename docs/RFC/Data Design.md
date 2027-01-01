@@ -10,7 +10,7 @@ created: 2026-12-26
 
 **In review** · [Issue #2](https://github.com/ARSaiPrasath/Pulse/issues/2) · [Dashboard](../README.md) · [Review checklist](../notes/models.md)
 
-**D1 accepted** · Sai selected hybrid identifiers on 26 December 2026. See [ADR-002](../decisions/002-identifier-strategy.md). D2–D7 and the revised effort estimate remain open. Implementation is pending approval.
+**D1 and D2 accepted** · See [ADR-002](../decisions/002-identifier-strategy.md) and [ADR-003](../decisions/003-django-apps.md). D3–D7 and the revised effort estimate remain open. Implementation is pending approval.
 
 ## What the database must guarantee
 
@@ -25,7 +25,7 @@ The [V1 scope](../decisions/001-v1-scope.md) and [HLD](../hld.md) define the pro
 | ID | Choice and review status | Alternative and tradeoff |
 | --- | --- | --- |
 | D1 | **Accepted** · [Hybrid identifiers](../decisions/002-identifier-strategy.md). Use bigint keys internally and a public UUID v4 for Notification. | The original UUID v4 proposal used one ID per row. Hybrid IDs keep internal references smaller and require a separate unique index on Notification. |
-| D2 | Keep one Django app, `pulse.notifications`, with model modules for tenancy, configuration and delivery. | Multiple apps give each area its own migrations and add dependencies between them. |
+| D2 | **Accepted** · [Three apps](../decisions/003-django-apps.md) under `pulse` named `tenancy`, `notification_config` and `notifications`. | One or two apps simplify migrations. Three give configuration and execution distinct ownership. |
 | D3 | Enforce ownership with PostgreSQL composite foreign keys and validate in Django. | Django-only validation is simpler but can be bypassed by bulk updates or direct SQL. |
 | D4 | Use a public lookup ID and Django's salted password hashers for the generated secret. | HMAC-SHA256 with a dedicated server secret reduces verification cost but adds secret storage and rotation work. Measure verification latency in #3. |
 | D5 | Keep email templates and provider configurations in separate organization-owned tables. | A combined table saves a relationship but couples content changes to provider settings. |
@@ -109,8 +109,8 @@ Use database checks for allowed status values and `attempt_number >= 1`. Each re
 
 ## Migration and development setup
 
-1. **0001_initial** creates the ten models, ordinary relationships, unique constraints including the four referenced pairs, and value checks.
-2. **0002_tenant_constraints** adds the four named composite foreign keys using Django `RunSQL`. Supply reverse SQL to drop those constraints. Test rollback and reapplication on a disposable PostgreSQL database.
+1. Each app owns its initial migration. Create tenancy first, then notification configuration, then notifications. Declare cross-app migration dependencies.
+2. If D3 passes, create the required unique pairs and add reversible ownership constraints in the referencing apps. Three belong to Intent in notification_config and one to Notification in notifications.
 3. **seed_pulse** runs separately from migrations. Create Pulse Demo, project `storefront`, a key, `ORDER_CONFIRMED`, an order confirmation template with `{{ order_id }}` and provider `LOCAL_EMAIL` with sender `notifications@example.com`. Show a newly issued key once in an interactive development session. Never print it in CI. A second run preserves existing rows and credentials.
 
 Start with primary key, foreign key and uniqueness indexes. Consider a partial index on `Outbox.available_at` for unpublished rows once the relay queries are available. Check recovery queries separately because previously published work may still be eligible.
@@ -121,7 +121,7 @@ These are planned checks. Keep actual results in the implementation PR and [issu
 
 | Scenario | Expected result |
 | --- | --- |
-| Clean database, rollback of 0002 and reapplication | All migrations succeed. All four ownership constraints work again after reapplication. No pending migrations or model drift. |
+| Clean database, rollback and reapplication across apps | Verify migration dependencies, ownership constraints and absence of model drift. |
 | Internal keys and public notification IDs | Check bigint references and UUID v4 generation. Reject missing or duplicate public IDs and verify the UUID stays fixed across updates. |
 | Same slug or configuration code in separate organizations, same intent code in separate projects | Allowed across scopes. Reject duplicates within scope. |
 | Cross-organization project, template or provider on an intent | Reject each invalid pair, including writes that bypass Django validation. |
@@ -136,7 +136,7 @@ Run the root README Compose checks, including Django system checks, migration ch
 
 ## Follow-up questions
 
-- **Before #3** — What should happen if configuration changes between acceptance and execution? The preference is to preserve the accepted route and content. Stable seeds are sufficient for #2. Decide how to snapshot or version configuration before relying on mutable data.
+- **Before #3** — Preserve the template selected at acceptance across queue delays and retries. Decide how to persist that choice and the selected route. [Bulk corrections and Redis caching](../notes/backlog.md#post-v1-template-corrections) are deferred beyond V1.
 - **#4 and #6** — Define claims, attempt-start markers, eligible republication, stale-worker protection, persisted retry schedules and limits. The proposed status fields alone cannot enforce safe transitions.
 - **#5 and #7** — Specify the sanitized status response and select one real provider behind the adapter.
 

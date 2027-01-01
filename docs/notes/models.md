@@ -2,7 +2,7 @@
 
 **In review** · [RFC-001 · Data Design](../RFC/Data%20Design.md) · [GitHub issue](https://github.com/ARSaiPrasath/Pulse/issues/2) · [Dashboard](../README.md)
 
-Sai approved [D1 · Hybrid identifiers](../decisions/002-identifier-strategy.md). D2–D7 remain open. Next, review the Django app structure.
+Sai approved [D1 · Hybrid identifiers](../decisions/002-identifier-strategy.md) and [D2 · Three Django apps](../decisions/003-django-apps.md). D3–D7 remain open. Next, review tenant enforcement.
 
 ## Boundaries from the HLD and issue
 

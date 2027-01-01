@@ -1,8 +1,10 @@
 # Pulse dashboard
 
-**Handoff · 26 December 2026** · [Repository](https://github.com/ARSaiPrasath/Pulse) · [Issue map](notes/backlog.md) · [Working agreement](notes/workflow.md)
+**Handoff · 1 January 2027** · [Repository](https://github.com/ARSaiPrasath/Pulse) · [Issue map](notes/backlog.md) · [Working agreement](notes/workflow.md)
 
-**[Issue #2 · Core tenant and notification models](https://github.com/ARSaiPrasath/Pulse/issues/2) is in design review.** Sai accepted [D1 · Hybrid identifiers](decisions/002-identifier-strategy.md). Next, review D2 in [RFC-001 · Data Design](RFC/Data%20Design.md) and decide whether to use one Django app or several. D2–D7 and the revised estimate remain open. Implementation has not started.
+**[Issue #2](https://github.com/ARSaiPrasath/Pulse/issues/2) is in design review.** Sai accepted [D1 · Hybrid identifiers](decisions/002-identifier-strategy.md) and [D2 · Three Django apps](decisions/003-django-apps.md). Next, review D3 on tenant enforcement in [RFC-001](RFC/Data%20Design.md). D3–D7 and the estimate await review.
+
+**Post-V1 reminder** · During the #7 retrospective or before introducing template editing, remind Sai to revisit [corrections to pending notifications](notes/backlog.md#post-v1-template-corrections).
 
 ## What exists today
 
