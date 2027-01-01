@@ -26,7 +26,7 @@ The [V1 scope](../decisions/001-v1-scope.md) and [HLD](../hld.md) define the pro
 | --- | --- | --- |
 | D1 | **Accepted** · [Hybrid identifiers](../decisions/002-identifier-strategy.md). Use bigint keys internally and a public UUID v4 for Notification. | The original UUID v4 proposal used one ID per row. Hybrid IDs keep internal references smaller and require a separate unique index on Notification. |
 | D2 | **Accepted** · [Three apps](../decisions/003-django-apps.md) under `pulse` named `tenancy`, `notification_config` and `notifications`. | One or two apps simplify migrations. Three give configuration and execution distinct ownership. |
-| D3 | Enforce ownership with PostgreSQL composite foreign keys and validate in Django. | Django-only validation is simpler but can be bypassed by bulk updates or direct SQL. |
+| D3 | **Open** · Enforce tenant ownership under [ADR-004](../decisions/004-database-normalization.md). | The original four composite foreign keys require an unapproved 3NF exception on Intent. Compare normalized alternatives before choosing. |
 | D4 | Use a public lookup ID and Django's salted password hashers for the generated secret. | HMAC-SHA256 with a dedicated server secret reduces verification cost but adds secret storage and rotation work. Measure verification latency in #3. |
 | D5 | Keep email templates and provider configurations in separate organization-owned tables. | A combined table saves a relationship but couples content changes to provider settings. |
 | D6 | Use one delivery per notification and one reusable outbox row per delivery. Derive notification status from delivery. | Multiple deliveries and separate aggregate status require rules for reconciling outcomes. Revisit if the one-email boundary changes. |
@@ -75,6 +75,8 @@ Use `created_at` on all models except Attempt, which records `started_at`. Add `
 | Outbox | `delivery_id`, `available_at`, `published_at?` | `delivery_id` |
 
 ### Ownership across tables
+
+**Original D3 proposal, pending revision.** The field list, constraints and migration steps below describe a candidate design. [ADR-004](../decisions/004-database-normalization.md) flags the repeated organization on Intent and the BCNF trade-off on Notification. No exception or implementation has been approved.
 
 Two individually valid foreign keys can still form an invalid pair. Storefront and Warehouse's intent may both exist. PostgreSQL must verify that the intent belongs to the project on the same notification.
 

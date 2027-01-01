@@ -6,7 +6,9 @@
 
 **Post-V1 reminder** · During the #7 retrospective or before introducing template editing, remind Sai to revisit [corrections to pending notifications](notes/backlog.md#post-v1-template-corrections).
 
-[PR #10](https://github.com/ARSaiPrasath/Pulse/pull/10) combines the review workflow, the DRF 3.18.3 fix for #11 and a shared uv lockfile. Check CI and obtain merge approval before resuming D3. See the [review guide](PR%20Review.md).
+[PR #10](https://github.com/ARSaiPrasath/Pulse/pull/10) merged at `7653dd3` after [Bootstrap CI](https://github.com/ARSaiPrasath/Pulse/actions/runs/53140520927) and [Pulse review](https://github.com/ARSaiPrasath/Pulse/actions/runs/53140520851) passed. DRF 3.18.3 closed #11. The app and reviewer share a uv lockfile. See the [review guide](PR%20Review.md). D3 remains open pending review of the four ownership constraints and the 4–5 hour estimate for #2.
+
+**[ADR-004 · Database normalization](decisions/004-database-normalization.md)** accepted on `docs/2-normalization`. D1 and D2 stand. D3 must resolve the proposed Intent redundancy and preserve project-scoped idempotency. No 3NF exception is approved.
 
 ## What exists today
 
