@@ -29,45 +29,57 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - run: >-
-          python -m pip install --only-binary=:all: --no-deps
-          --require-hashes -r .github/reviewer/requirements.txt
-      - name: Audit application and reviewer pins without installing PR packages
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+      - run: |
+          uv sync --locked --only-group review --no-build
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Audit application and reviewer pins from the shared lockfile
         shell: bash
         run: |
           set -euo pipefail
           audit=$(mktemp -d)
-          mkdir "$audit/app" "$audit/reviewer"
-          git show HEAD:requirements.txt > "$audit/app/requirements.txt"
-          git show HEAD:.github/reviewer/requirements.txt > "$audit/reviewer/requirements.txt"
+          git show HEAD:uv.lock > "$audit/uv.lock"
           cd "$audit"
           curl -fsSL --retry 3 -o osv-scanner \
             https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
           echo '57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  osv-scanner' | sha256sum -c -
           chmod +x osv-scanner
           blocked=0
-          for group in app reviewer; do
-            result=0
-            ./osv-scanner scan source --no-resolve --lockfile "$group/requirements.txt" \
-              --format json --all-packages > audit.json || result=$?
-            if (( result > 1 )); then exit "$result"; fi
-            count=$(jq -er '[.results[].packages[]] | length | select(. > 0)' audit.json)
-            echo "Audited $count packages in $group."
-            echo "Audited $count packages in $group." >> "$GITHUB_STEP_SUMMARY"
-            if (( result == 1 )); then
-              # Print package coordinates and advisory IDs only, never free-form descriptions.
-              jq -er '.results[].packages[] | .package as $pkg | .vulnerabilities[]?.id |
-                select(test("^[A-Za-z0-9._-]+$")) |
-                ($pkg.name + "==" + $pkg.version | gsub("[^a-zA-Z0-9_.=+-]"; "_")) as $pin |
-                "- `" + $pin + "` https://osv.dev/vulnerability/" + .' \
-                audit.json | sort -u | tee -a "$GITHUB_STEP_SUMMARY"
-              echo "::warning::OSV flagged a dependency in $group. See the package and advisory links in the job summary."
-              policy_result=0
-              python "$GITHUB_WORKSPACE/.github/reviewer/security_policy.py" audit.json > policy.txt || policy_result=$?
-              cat policy.txt | tee -a "$GITHUB_STEP_SUMMARY"
-              if (( policy_result != 0 )); then blocked=1; fi
-            fi
-          done
+          result=0
+          ./osv-scanner scan source --no-resolve --lockfile uv.lock \
+            --format json --all-packages > audit.json || result=$?
+          if (( result > 1 )); then exit "$result"; fi
+          python -I - <<'PY'
+          import json, tomllib
+          from pathlib import Path
+
+          locked = tomllib.loads(Path("uv.lock").read_text())["package"]
+          expected = {(p["name"], p["version"]) for p in locked if "registry" in p["source"]}
+          results = json.loads(Path("audit.json").read_text())["results"]
+          scanned = {(p["package"]["name"], p["package"]["version"])
+                     for result in results for p in result["packages"]}
+          if expected - scanned:
+              raise SystemExit("OSV omitted one or more locked registry packages")
+          PY
+          count=$(jq -er '[.results[].packages[]] | length | select(. > 0)' audit.json)
+          echo "Audited $count packages in uv.lock."
+          echo "Audited $count packages in uv.lock." >> "$GITHUB_STEP_SUMMARY"
+          if (( result == 1 )); then
+            # Print package coordinates and advisory IDs only, never free-form descriptions.
+            jq -er '.results[].packages[] | .package as $pkg | .vulnerabilities[]?.id |
+              select(test("^[A-Za-z0-9._-]+$")) |
+              ($pkg.name + "==" + $pkg.version | gsub("[^a-zA-Z0-9_.=+-]"; "_")) as $pin |
+              "- `" + $pin + "` https://osv.dev/vulnerability/" + .' \
+              audit.json | sort -u | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::warning::OSV flagged a dependency in uv.lock. See the package and advisory links in the job summary."
+            policy_result=0
+            python "$GITHUB_WORKSPACE/.github/reviewer/security_policy.py" audit.json > policy.txt || policy_result=$?
+            cat policy.txt | tee -a "$GITHUB_STEP_SUMMARY"
+            if (( policy_result != 0 )); then blocked=1; fi
+          fi
           if (( blocked )); then
             echo '::error::High or critical dependency findings, or severity evaluation failed.'
             exit 1
@@ -131,9 +143,13 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - run: >-
-          python -m pip install --only-binary=:all: --no-deps
-          --require-hashes -r .github/reviewer/requirements.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+      - run: |
+          uv sync --locked --only-group review --no-build
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - run: python -m unittest discover -s .github/reviewer -v
       - run: python -I .github/reviewer/review.py
         env:
@@ -155,9 +171,13 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - run: >-
-          python -m pip install --only-binary=:all: --no-deps
-          --require-hashes -r .github/reviewer/requirements.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+      - run: |
+          uv sync --locked --only-group review --no-build
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - run: python -I .github/reviewer/review.py --post
         env:
           GH_TOKEN: ${{ github.token }}

@@ -14,7 +14,7 @@ The reviewer reads the full changed Python file and reports findings on added or
 | --- | --- | --- |
 | Python and Django | Inline comments labeled **Security** | Project isolation, sensitive logs, serializer and form exposure, dynamic SQL, unsafe loading, dynamic execution, HTML escaping, credentials and TLS. |
 | [Gitleaks](https://github.com/gitleaks/gitleaks) | Actions → Security / PR commit secrets | Supported secret patterns in PR commit patches, including values removed in a later commit. The job suppresses scanner output and uploads no report. |
-| [OSV-Scanner](https://google.github.io/osv-scanner/usage/scan-source) | Actions → Security / Python dependency audit | Checks both `requirements.txt` and `.github/reviewer/requirements.txt` against OSV on every PR, including existing pins. The scanner sends package metadata to OSV and skips transitive resolution. Check the summary for advisory links. |
+| [OSV-Scanner](https://google.github.io/osv-scanner/usage/scan-source) | Actions → Security / Python dependency audit | Checks the shared `uv.lock` (application, reviewer and transitive dependencies) against OSV on every PR, including existing pins. The scanner sends package metadata to OSV and skips transitive resolution. Check the summary for advisory links. |
 
 ## Approved security policy
 
@@ -59,11 +59,10 @@ The [trusted base workflow](https://docs.github.com/en/actions/reference/securit
 
 The inline Python reviewer skips files without a complete patch, non-UTF-8 files and files over 512 KiB with a warning. Separate read-only jobs test the proposed reviewer, preview findings and scan commits and dependencies. New inline checks start publishing after merge.
 
-Run these commands from the repo root in an isolated Python 3.12 environment on Linux or Windows x64.
+Run these commands from the repo root in a checkout with uv installed on Linux or Windows x64.
 
 ```sh
-python -m pip install --only-binary=:all: --no-deps --require-hashes -r .github/reviewer/requirements.txt
-python -m unittest discover -s .github/reviewer -v
+uv run --locked --only-group review --no-build python -m unittest discover -s .github/reviewer -v
 ```
 
 For an end-to-end check after merge, use a disposable draft PR with an unused Python fixture containing `def example(items=[]): return items`. Expect one B006 comment. Push an unrelated line and check that the bot does not repeat it. Replace the mutable default with `None` and confirm the next scan finds no new issue. Close the test PR without merging.
