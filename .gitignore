@@ -9,3 +9,7 @@ __pycache__/
 htmlcov/
 db.sqlite3
 .DS_Store
+
+# Local Obsidian settings, plugins, cache and deleted notes
+/docs/.obsidian/
+/docs/.trash/
